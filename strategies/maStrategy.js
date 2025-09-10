@@ -1,79 +1,137 @@
 const apiService = require('../services/api');
-const { strategy } = require('../config');
+const SignatureService = require('../services/signature');
+const { strategy, hibachi } = require('../config');
 
-class MAStrategy {
+class SimpleTimedStrategy {
     constructor() {
-        this.priceHistory = [];
         this.position = null;
+        this.buyTime = null;
+        this.buyPrice = null;
+        this.contractInfo = null;
+        this.tradeCount = 0;
+        this.totalProfit = 0;
+    }
+
+    async initialize() {
+        console.log('Initializing Timed Strategy...');
+        
+        try {
+            const exchangeInfo = await apiService.getExchangeInfo();
+            const contractSymbol = strategy.symbol.replace('/USDT', '');
+            
+            if (exchangeInfo && exchangeInfo.contracts) {
+                this.contractInfo = exchangeInfo.contracts.find(c => c.symbol === strategy.symbol);
+            }
+            
+            if (!this.contractInfo) {
+                console.log('Using mock contract data');
+                this.contractInfo = {
+                    id: 1,
+                    symbol: 'BTC/USDT',
+                    underlyingDecimals: 8,
+                    settlementDecimals: 6
+                };
+            }
+            
+            console.log(`✅ Strategy initialized for: ${this.contractInfo.symbol}`);
+            
+        } catch (error) {
+            console.log('Using mock data due to initialization error');
+            this.contractInfo = {
+                id: 1,
+                symbol: 'BTC/USDT',
+                underlyingDecimals: 8,
+                settlementDecimals: 6
+            };
+        }
     }
 
     async execute() {
         try {
+            if (!this.contractInfo) {
+                await this.initialize();
+            }
+
             // Получаем текущую цену
             const ticker = await apiService.getTicker(strategy.symbol);
             const currentPrice = parseFloat(ticker.lastPrice);
-            
-            // Добавляем цену в историю
-            this.priceHistory.push(currentPrice);
-            
-            // Поддерживаем нужную длину истории
-            if (this.priceHistory.length > strategy.slowMA) {
-                this.priceHistory = this.priceHistory.slice(-strategy.slowMA);
-            }
+            const currentTime = Date.now();
 
-            if (this.priceHistory.length >= strategy.slowMA) {
-                const fastMA = this.calculateMA(strategy.fastMA);
-                const slowMA = this.calculateMA(strategy.slowMA);
+            console.log(`💰 Current BTC price: $${currentPrice.toFixed(2)}`);
+            console.log(`🕒 Time: ${new Date().toLocaleTimeString()}`);
 
-                console.log(`Price: ${currentPrice}, Fast MA: ${fastMA}, Slow MA: ${slowMA}`);
-
-                // Торговая логика
-                if (fastMA > slowMA && !this.position) {
-                    console.log('BUY signal');
-                    await this.placeOrder('buy');
-                    this.position = 'long';
-                } else if (fastMA < slowMA && this.position === 'long') {
-                    console.log('SELL signal');
-                    await this.placeOrder('sell');
+            // Если нет позиции - покупаем
+            if (!this.position) {
+                console.log('🎯 BUY signal: Purchasing $5 worth of BTC');
+                
+                // Рассчитываем количество BTC на $5
+                const btcAmount = 5 / currentPrice;
+                console.log(`📦 Buying: ${btcAmount.toFixed(6)} BTC for $5`);
+                
+                // В демо-режиме просто запоминаем
+                this.position = {
+                    amount: btcAmount,
+                    buyPrice: currentPrice,
+                    buyTime: currentTime
+                };
+                
+                this.buyTime = currentTime;
+                this.buyPrice = currentPrice;
+                this.tradeCount++;
+                
+                console.log(`⏰ Will sell in 20 seconds...`);
+                
+            } else {
+                // Проверяем прошло ли 20 секунд
+                const timeElapsed = (currentTime - this.buyTime) / 1000;
+                
+                if (timeElapsed >= 20) {
+                    // Продаем
+                    const sellValue = this.position.amount * currentPrice;
+                    const profit = sellValue - 5; // Изначально купили на $5
+                    this.totalProfit += profit;
+                    
+                    console.log('🎯 SELL signal: 20 seconds elapsed');
+                    console.log(`💰 Sold: ${this.position.amount.toFixed(6)} BTC for $${sellValue.toFixed(2)}`);
+                    console.log(`📈 Profit: $${profit.toFixed(2)} (${((profit / 5) * 100).toFixed(1)}%)`);
+                    console.log(`🏆 Total profit: $${this.totalProfit.toFixed(2)}`);
+                    console.log(`🔢 Trades completed: ${this.tradeCount}`);
+                    
+                    // Сбрасываем позицию
                     this.position = null;
+                    this.buyTime = null;
+                    this.buyPrice = null;
+                    
+                } else {
+                    // Ждем
+                    const timeLeft = 20 - timeElapsed;
+                    console.log(`⏳ Waiting: ${timeLeft.toFixed(1)} seconds left to sell`);
+                    
+                    // Показываем текущий PnL
+                    const currentValue = this.position.amount * currentPrice;
+                    const currentProfit = currentValue - 5;
+                    console.log(`📊 Current PnL: $${currentProfit.toFixed(2)}`);
                 }
             }
+
+            console.log('---');
+
         } catch (error) {
-            console.error('Strategy error:', error);
+            console.error('Strategy error:', error.message);
         }
     }
 
-    calculateMA(period) {
-        const prices = this.priceHistory.slice(-period);
-        return prices.reduce((sum, price) => sum + price, 0) / prices.length;
-    }
-
-    async placeOrder(side) {
-        try {
-            // Здесь нужно получить актуальную информацию о контракте
-            const exchangeInfo = await apiService.getExchangeInfo();
-            const contract = exchangeInfo.contracts.find(c => c.symbol === strategy.symbol);
-            
-            const orderData = {
-                nonce: Date.now() * 1000, // Микросекунды
-                contractId: contract.id,
-                quantity: SignatureService.convertQuantity(strategy.quantity, contract.underlyingDecimals),
-                side: side === 'buy' ? 1 : 0, // 1 - Bid, 0 - Ask
-                price: SignatureService.convertPrice(
-                    parseFloat(ticker.lastPrice), 
-                    contract.underlyingDecimals, 
-                    contract.settlementDecimals
-                ),
-                maxFeesPercent: 50 // 0.5%
-            };
-
-            const result = await apiService.placeOrder(orderData);
-            console.log('Order placed:', result);
-            return result;
-        } catch (error) {
-            console.error('Error placing order:', error);
-        }
+    // Метод для получения статуса
+    getStatus() {
+        return {
+            hasPosition: !!this.position,
+            buyPrice: this.buyPrice,
+            buyTime: this.buyTime,
+            timeElapsed: this.buyTime ? (Date.now() - this.buyTime) / 1000 : 0,
+            tradeCount: this.tradeCount,
+            totalProfit: this.totalProfit
+        };
     }
 }
 
-module.exports = MAStrategy;
+module.exports = SimpleTimedStrategy;

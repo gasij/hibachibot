@@ -1,21 +1,23 @@
 const config = {
     hibachi: {
-        apiKey: 'YOUR_API_KEY_HERE',
-        secretKey: 'YOUR_SECRET_KEY_HERE',
-        accountId: 'YOUR_ACCOUNT_ID_HERE',
-        publicKey: 'YOUR_PUBLIC_KEY_HERE'
+        apiKey: 'zoNds9Jcplv7ZxXCRDM6M9NP8ap9Cdt5-Pedz0RKpXM=',
+        secretKey: '0w05WEIEV15xFT1yH+W5mXXMr9bSWOtRkm9U5gUJ7Rw=', // ЗАМЕНИТЕ на реальный секретный ключ
+        accountId: '14506'
     },
     endpoints: {
-        base: 'https://api.hibachi.xyz',
-        ws: 'wss://api.hibachi.xyz/ws'
+        base: 'https://hibachifinance.com/api/v1',
+        ws: 'wss://hibachifinance.com/ws'
     },
-    // Настройки стратегии
     strategy: {
-        symbol: 'BTC/USDT-P',
-        contractId: 2, // Получить из /market/exchange-info
+        symbol: 'BTC/USDT',
         quantity: 0.001,
-        fastMA: 50,
-        slowMA: 200
+        fastMA: 5,
+        slowMA: 10,
+        tradeAmount: 5 // Сумма в долларах для покупки
+    },
+    settings: {
+        mockMode: true,
+        checkInterval: 1000 // Проверка каждую секунду
     }
 };
 
